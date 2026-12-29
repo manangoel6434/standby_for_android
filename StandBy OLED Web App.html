@@ -1,0 +1,1069 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#000000" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>StandBy OLED</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Google Fonts: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <style>
+    /* =========================
+       Theme Tokens & OLED Palette
+       ========================= */
+    :root {
+      --bg-base: #000000;
+      --bg-panel: #141414;
+      --bg-panel-elevated: #1c1c1e;
+      --border-subtle: rgba(242, 242, 242, 0.08);
+      --text-primary: #f2f2f2;
+      --text-secondary: rgba(242, 242, 242, 0.58);
+      --text-muted: rgba(242, 242, 242, 0.34);
+      --accent: #4a6fa5;
+      --accent-soft: rgba(74, 111, 165, 0.22);
+      --accent-text: #ffffff;
+      --control-bg: rgba(20, 20, 20, 0.88);
+      --control-border: rgba(242, 242, 242, 0.14);
+      --dot-active: #f2f2f2;
+      --dot-inactive: rgba(242, 242, 242, 0.22);
+    }
+
+    /* Deep Red Night Mode for zero eye strain in total darkness */
+    body.night-mode {
+      --bg-base: #000000;
+      --bg-panel: #000000;
+      --bg-panel-elevated: #0a0000;
+      --border-subtle: rgba(255, 59, 48, 0.2);
+      --text-primary: #ff3b30;
+      --text-secondary: rgba(255, 59, 48, 0.72);
+      --text-muted: rgba(255, 59, 48, 0.38);
+      --accent: #ff3b30;
+      --accent-soft: rgba(255, 59, 48, 0.16);
+      --accent-text: #000000;
+      --control-bg: rgba(15, 0, 0, 0.92);
+      --control-border: rgba(255, 59, 48, 0.35);
+      --dot-active: #ff3b30;
+      --dot-inactive: rgba(255, 59, 48, 0.25);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    html,
+    body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: var(--bg-base);
+      color: var(--text-primary);
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      transition: background-color 0.35s ease, color 0.35s ease;
+    }
+
+    /* Prevent OLED burn-in with an imperceptible slow pixel shift */
+    @keyframes pixelShift {
+      0%   { transform: translate(0px, 0px); }
+      25%  { transform: translate(2px, 1px); }
+      50%  { transform: translate(0px, 2px); }
+      75%  { transform: translate(-2px, 1px); }
+      100% { transform: translate(0px, 0px); }
+    }
+
+    .burn-in-guard {
+      animation: pixelShift 90s ease-in-out infinite;
+    }
+
+    /* Panel styling */
+    .panel-card {
+      background-color: var(--bg-panel);
+      border: 1px solid var(--border-subtle);
+      transition: background-color 0.35s ease, border-color 0.35s ease;
+    }
+
+    .panel-elevated {
+      background-color: var(--bg-panel-elevated);
+      border: 1px solid var(--border-subtle);
+      transition: background-color 0.35s ease, border-color 0.35s ease;
+    }
+
+    /* Tabular numbers prevent clock jitter */
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Auto-hiding control bar */
+    #controlsBar {
+      background-color: var(--control-bg);
+      border: 1px solid var(--control-border);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      transition: opacity 0.4s ease, transform 0.4s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.35s ease, border-color 0.35s ease;
+    }
+
+    #controlsBar.controls-hidden {
+      opacity: 0;
+      transform: translate(-50%, 24px);
+      pointer-events: none;
+    }
+
+    /* Top subtle status toast */
+    #toastBanner {
+      background-color: var(--control-bg);
+      border: 1px solid var(--control-border);
+      color: var(--text-primary);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      transition: opacity 0.3s ease, transform 0.3s ease;
+    }
+
+    #toastBanner.toast-hidden {
+      opacity: 0;
+      transform: translate(-50%, -16px);
+      pointer-events: none;
+    }
+
+    /* Widget slider track */
+    #widgetTrack {
+      display: flex;
+      width: 300%;
+      height: 100%;
+      transition: transform 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+      will-change: transform;
+    }
+
+    .widget-slide {
+      width: 33.333333%;
+      height: 100%;
+      flex-shrink: 0;
+      padding: 1.25rem 1.5rem;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+
+    /* Control button active state */
+    .ctrl-btn {
+      color: var(--text-secondary);
+      transition: all 0.2s ease;
+    }
+
+    .ctrl-btn:hover {
+      color: var(--text-primary);
+    }
+
+    .ctrl-btn.active {
+      background-color: var(--accent-soft);
+      color: var(--accent);
+      border-color: var(--accent);
+    }
+
+    /* Primary action button inside widgets */
+    .accent-btn {
+      background-color: var(--accent);
+      color: var(--accent-text);
+      transition: opacity 0.2s ease, transform 0.12s ease;
+    }
+
+    .accent-btn:active {
+      transform: scale(0.96);
+    }
+
+    /* Subtle calendar dot / today badge */
+    .cal-today {
+      background-color: var(--accent);
+      color: var(--accent-text);
+      font-weight: 700;
+    }
+
+    /* Pagination dots */
+    .page-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 9999px;
+      background-color: var(--dot-inactive);
+      transition: all 0.28s ease;
+    }
+
+    .page-dot.active {
+      width: 20px;
+      background-color: var(--dot-active);
+    }
+
+    /* Responsive landscape clock scaling */
+    .clock-digits {
+      font-size: clamp(4.2rem, 15.5vw, 10.5rem);
+      line-height: 0.92;
+      letter-spacing: -0.045em;
+    }
+
+    .clock-seconds {
+      font-size: clamp(1.3rem, 3.2vw, 2.4rem);
+      letter-spacing: -0.02em;
+    }
+
+    .clock-ampm {
+      font-size: clamp(0.95rem, 2.2vw, 1.45rem);
+      letter-spacing: 0.08em;
+    }
+  </style>
+</head>
+<body class="w-full h-full flex items-center justify-center relative">
+
+  <!-- Subtle Notification Toast (replaces alert()) -->
+  <div
+    id="toastBanner"
+    class="toast-hidden fixed top-4 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full text-xs sm:text-sm font-medium shadow-lg whitespace-nowrap"
+    role="status"
+    aria-live="polite"
+  >
+    Ready
+  </div>
+
+  <!-- Main StandBy Two-Panel Split Container -->
+  <main
+    id="standbyRoot"
+    class="burn-in-guard w-full h-full p-3 sm:p-5 md:p-6 flex flex-col md:flex-row gap-3 sm:gap-4 md:gap-5 items-stretch justify-center overflow-hidden"
+  >
+    <!-- ==========================================
+         LEFT PANEL: Bold Digital Clock & Date
+         ========================================== -->
+    <section
+      id="clockPanel"
+      class="panel-card flex-1 rounded-3xl p-5 sm:p-8 flex flex-col items-center justify-center relative overflow-hidden min-h-[42%] md:min-h-0"
+      aria-label="Digital Clock"
+    >
+      <!-- Top Subtle Status Row -->
+      <div class="w-full flex items-center justify-between text-xs uppercase tracking-widest" style="color: var(--text-muted);">
+        <span id="dayPeriodLabel" class="font-semibold">STAND BY</span>
+        <span id="clockFormatToggle" class="cursor-pointer px-2.5 py-1 rounded-full border border-transparent hover:border-current transition" title="Tap to toggle 12h/24h">
+          12H
+        </span>
+      </div>
+
+      <!-- Centered Time Display -->
+      <div class="flex-1 flex flex-col items-center justify-center w-full">
+        <div class="flex items-baseline justify-center gap-1.5 sm:gap-2.5 tabular-nums">
+          <span id="clockTime" class="clock-digits font-extrabold" style="color: var(--text-primary);">12:00</span>
+          <div class="flex flex-col items-start justify-end gap-1 pb-1 sm:pb-2">
+            <span id="clockSeconds" class="clock-seconds font-semibold tabular-nums" style="color: var(--accent);">00</span>
+            <span id="clockAmPm" class="clock-ampm font-semibold uppercase" style="color: var(--text-secondary);">PM</span>
+          </div>
+        </div>
+
+        <!-- Full Date Display -->
+        <p id="clockDate" class="mt-3 sm:mt-5 text-sm sm:text-lg md:text-xl font-medium tracking-wide text-center" style="color: var(--text-secondary);">
+          Tuesday, December 29
+        </p>
+      </div>
+
+      <!-- Bottom Subtle Hint -->
+      <div class="w-full flex items-center justify-center">
+        <span id="wakeIndicator" class="text-[11px] tracking-wider uppercase opacity-0 transition-opacity duration-300" style="color: var(--accent);">
+          ● Screen Awake
+        </span>
+      </div>
+    </section>
+
+    <!-- ==========================================
+         RIGHT PANEL: Swipeable / Switchable Widgets
+         ========================================== -->
+    <section
+      id="widgetPanel"
+      class="panel-card flex-1 rounded-3xl relative overflow-hidden flex flex-col justify-between min-h-[48%] md:min-h-0"
+      aria-label="Widgets"
+    >
+      <!-- Horizontal Swipe Viewport -->
+      <div id="widgetViewport" class="w-full flex-1 overflow-hidden touch-pan-y cursor-grab active:cursor-grabbing">
+        <div id="widgetTrack">
+
+          <!-- WIDGET 1: Monthly Mini-Calendar -->
+          <div class="widget-slide" data-widget-name="Calendar">
+            <div class="flex items-center justify-between mb-2">
+              <div>
+                <h2 id="calMonthYear" class="text-base sm:text-lg md:text-xl font-bold tracking-tight" style="color: var(--text-primary);">
+                  December 2026
+                </h2>
+                <p id="calDayCount" class="text-[11px] sm:text-xs font-medium" style="color: var(--text-secondary);">
+                  Today is highlighted
+                </p>
+              </div>
+              <div class="flex items-center gap-1.5">
+                <button
+                  id="calPrevBtn"
+                  class="w-8 h-8 rounded-full panel-elevated flex items-center justify-center text-sm font-semibold transition active:scale-95"
+                  style="color: var(--text-secondary);"
+                  aria-label="Previous month"
+                >‹</button>
+                <button
+                  id="calTodayBtn"
+                  class="px-2.5 h-8 rounded-full panel-elevated text-[11px] font-semibold uppercase tracking-wider transition active:scale-95"
+                  style="color: var(--accent);"
+                  aria-label="Jump to today"
+                >Today</button>
+                <button
+                  id="calNextBtn"
+                  class="w-8 h-8 rounded-full panel-elevated flex items-center justify-center text-sm font-semibold transition active:scale-95"
+                  style="color: var(--text-secondary);"
+                  aria-label="Next month"
+                >›</button>
+              </div>
+            </div>
+
+            <!-- Weekday Headers -->
+            <div class="grid grid-cols-7 gap-1 text-center text-[10px] sm:text-xs font-semibold uppercase tracking-wider mb-1" style="color: var(--text-muted);">
+              <span>S</span><span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span>S</span>
+            </div>
+
+            <!-- Calendar Grid -->
+            <div id="calGrid" class="grid grid-cols-7 gap-1 flex-1 items-center text-center tabular-nums text-xs sm:text-sm md:text-base font-medium">
+              <!-- Populated dynamically via JS -->
+            </div>
+          </div>
+
+          <!-- WIDGET 2: Pomodoro Focus / Study Timer -->
+          <div class="widget-slide" data-widget-name="Focus Timer">
+            <div class="flex items-center justify-between">
+              <div>
+                <h2 class="text-base sm:text-lg md:text-xl font-bold tracking-tight" style="color: var(--text-primary);">
+                  Focus Timer
+                </h2>
+                <p id="pomoModeLabel" class="text-[11px] sm:text-xs font-medium" style="color: var(--text-secondary);">
+                  Pomodoro Session • 25 min
+                </p>
+              </div>
+              <!-- Mode Presets -->
+              <div class="flex items-center gap-1 panel-elevated p-1 rounded-full">
+                <button data-pomo-min="25" data-pomo-label="Focus Session • 25 min" class="pomo-preset px-2.5 py-1 rounded-full text-[11px] font-semibold transition" style="background: var(--accent); color: var(--accent-text);">25m</button>
+                <button data-pomo-min="5" data-pomo-label="Short Break • 5 min" class="pomo-preset px-2.5 py-1 rounded-full text-[11px] font-semibold transition" style="color: var(--text-secondary);">5m</button>
+                <button data-pomo-min="15" data-pomo-label="Long Break • 15 min" class="pomo-preset px-2.5 py-1 rounded-full text-[11px] font-semibold transition" style="color: var(--text-secondary);">15m</button>
+              </div>
+            </div>
+
+            <!-- Circular Progress + Timer Digits -->
+            <div class="flex-1 flex flex-col items-center justify-center my-2 relative">
+              <div class="relative w-32 h-32 sm:w-40 sm:h-40 md:w-44 md:h-44 flex items-center justify-center">
+                <svg class="w-full h-full -rotate-90" viewBox="0 0 120 120">
+                  <circle
+                    cx="60" cy="60" r="52"
+                    fill="none"
+                    stroke="var(--border-subtle)"
+                    stroke-width="6"
+                  />
+                  <circle
+                    id="pomoProgressRing"
+                    cx="60" cy="60" r="52"
+                    fill="none"
+                    stroke="var(--accent)"
+                    stroke-width="6"
+                    stroke-linecap="round"
+                    stroke-dasharray="326.73"
+                    stroke-dashoffset="0"
+                    style="transition: stroke-dashoffset 0.5s linear;"
+                  />
+                </svg>
+                <div class="absolute inset-0 flex flex-col items-center justify-center">
+                  <span id="pomoDisplay" class="text-3xl sm:text-4xl font-extrabold tabular-nums tracking-tight" style="color: var(--text-primary);">
+                    25:00
+                  </span>
+                  <span id="pomoStatusText" class="text-[10px] sm:text-xs uppercase tracking-widest mt-0.5" style="color: var(--text-muted);">
+                    Ready
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Controls -->
+            <div class="flex items-center justify-center gap-3">
+              <button
+                id="pomoStartPauseBtn"
+                class="accent-btn px-6 py-2.5 rounded-full text-xs sm:text-sm font-bold tracking-wide shadow-sm"
+              >
+                Start
+              </button>
+              <button
+                id="pomoResetBtn"
+                class="panel-elevated px-5 py-2.5 rounded-full text-xs sm:text-sm font-semibold transition active:scale-95"
+                style="color: var(--text-secondary);"
+              >
+                Reset
+              </button>
+            </div>
+          </div>
+
+          <!-- WIDGET 3: Battery Status & Ambient Quote -->
+          <div class="widget-slide" data-widget-name="Battery & Quote">
+            <!-- Battery Card -->
+            <div class="panel-elevated rounded-2xl p-4 sm:p-5 flex items-center justify-between gap-4">
+              <div class="flex items-center gap-3.5">
+                <!-- Minimalist Battery SVG -->
+                <div class="relative flex items-center">
+                  <div class="w-14 h-8 rounded-lg border-2 flex items-center p-0.5" style="border-color: var(--text-secondary);">
+                    <div id="batteryFillBar" class="h-full rounded-sm transition-all duration-500" style="width: 82%; background-color: var(--accent);"></div>
+                  </div>
+                  <div class="w-1 h-3.5 rounded-r-sm ml-0.5" style="background-color: var(--text-secondary);"></div>
+                </div>
+                <div>
+                  <div class="flex items-baseline gap-1.5">
+                    <span id="batteryLevelText" class="text-2xl sm:text-3xl font-extrabold tabular-nums" style="color: var(--text-primary);">82%</span>
+                    <span id="batteryChargingBadge" class="text-xs font-semibold uppercase tracking-wider" style="color: var(--accent);">Charging</span>
+                  </div>
+                  <p id="batterySubText" class="text-[11px] sm:text-xs" style="color: var(--text-secondary);">
+                    StandBy power status
+                  </p>
+                </div>
+              </div>
+              <div class="hidden sm:flex items-center justify-center w-9 h-9 rounded-full" style="background-color: var(--accent-soft); color: var(--accent);">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
+                </svg>
+              </div>
+            </div>
+
+            <!-- Ambient Quote Card -->
+            <div class="flex-1 flex flex-col items-center justify-center text-center px-2 sm:px-5 my-2">
+              <svg class="w-6 h-6 mb-2 opacity-50" style="color: var(--accent);" fill="currentColor" viewBox="0 0 24 24">
+                <path d="M14.017 21v-7.391c0-5.704 3.731-9.57 8.983-10.609l.995 2.151c-2.432.917-3.995 3.638-3.995 5.849h4v10h-9.983zm-14.017 0v-7.391c0-5.704 3.748-9.57 9-10.609l.996 2.151c-2.433.917-3.996 3.638-3.996 5.849h3.983v10h-9.983z"/>
+              </svg>
+              <blockquote id="ambientQuoteText" class="text-sm sm:text-base md:text-lg font-medium leading-relaxed max-w-md" style="color: var(--text-primary);">
+                "Simplicity is about subtracting the obvious and adding the meaningful."
+              </blockquote>
+              <cite id="ambientQuoteAuthor" class="mt-2 text-xs sm:text-sm not-italic font-medium" style="color: var(--text-secondary);">
+                — John Maeda
+              </cite>
+            </div>
+
+            <!-- Next Quote Button -->
+            <div class="flex items-center justify-center">
+              <button
+                id="nextQuoteBtn"
+                class="panel-elevated px-4 py-1.5 rounded-full text-[11px] sm:text-xs font-semibold uppercase tracking-wider transition active:scale-95"
+                style="color: var(--text-secondary);"
+              >
+                New Quote
+              </button>
+            </div>
+          </div>
+
+        </div>
+      </div>
+
+      <!-- Bottom Widget Switcher Dots + Arrows -->
+      <div class="w-full px-5 pb-3.5 pt-1 flex items-center justify-between">
+        <button
+          id="widgetPrevBtn"
+          class="w-7 h-7 rounded-full flex items-center justify-center text-base transition active:scale-90"
+          style="color: var(--text-muted);"
+          aria-label="Previous widget"
+        >‹</button>
+
+        <div class="flex items-center gap-2" id="widgetDots" role="tablist" aria-label="Widget selector">
+          <button class="page-dot active" data-index="0" role="tab" aria-selected="true" aria-label="Calendar widget"></button>
+          <button class="page-dot" data-index="1" role="tab" aria-selected="false" aria-label="Focus Timer widget"></button>
+          <button class="page-dot" data-index="2" role="tab" aria-selected="false" aria-label="Battery and Quote widget"></button>
+        </div>
+
+        <button
+          id="widgetNextBtn"
+          class="w-7 h-7 rounded-full flex items-center justify-center text-base transition active:scale-90"
+          style="color: var(--text-muted);"
+          aria-label="Next widget"
+        >›</button>
+      </div>
+    </section>
+  </main>
+
+  <!-- ==========================================
+       AUTO-HIDING FLOATING CONTROL BAR
+       ========================================== -->
+  <nav
+    id="controlsBar"
+    class="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 px-2 py-1.5 rounded-full flex items-center gap-1 sm:gap-1.5 shadow-2xl max-w-[95vw]"
+    aria-label="StandBy Controls"
+  >
+    <!-- Seconds Toggle -->
+    <button
+      id="toggleSecondsBtn"
+      class="ctrl-btn active border border-transparent px-3 py-2 rounded-full text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap"
+      title="Toggle seconds"
+    >
+      <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="9"/>
+        <path stroke-linecap="round" d="M12 7v5l3 2"/>
+      </svg>
+      <span class="hidden sm:inline">Seconds</span>
+    </button>
+
+    <!-- Night Mode Toggle -->
+    <button
+      id="nightModeBtn"
+      class="ctrl-btn border border-transparent px-3 py-2 rounded-full text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap"
+      title="Toggle Night Mode (Deep Red)"
+    >
+      <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/>
+      </svg>
+      <span class="hidden sm:inline">Night</span>
+    </button>
+
+    <!-- Keep Screen On (Wake Lock API) -->
+    <button
+      id="wakeLockBtn"
+      class="ctrl-btn border border-transparent px-3 py-2 rounded-full text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap"
+      title="Keep Screen On"
+    >
+      <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="4"/>
+        <path stroke-linecap="round" d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41"/>
+      </svg>
+      <span class="hidden sm:inline">Awake</span>
+    </button>
+
+    <!-- Fullscreen Toggle -->
+    <button
+      id="fullscreenBtn"
+      class="ctrl-btn border border-transparent px-3 py-2 rounded-full text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap"
+      title="Toggle Fullscreen"
+    >
+      <svg id="fsEnterIcon" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M4 8V4h4m8 0h4v4m0 8v4h-4M8 20H4v-4"/>
+      </svg>
+      <svg id="fsExitIcon" class="w-4 h-4 hidden" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M8 4v4H4m12-4v4h4M8 20v-4H4m12 4v-4h4"/>
+      </svg>
+      <span class="hidden sm:inline">Fullscreen</span>
+    </button>
+  </nav>
+
+  <script>
+    (function () {
+      "use strict";
+
+      /* =========================================
+         1. STATE & UTILITIES
+         ========================================= */
+      const state = {
+        showSeconds: true,
+        is24Hour: false,
+        nightMode: false,
+        currentWidget: 0,
+        totalWidgets: 3,
+        calDate: new Date(),
+        wakeLock: null,
+        hideControlsTimer: null,
+        toastTimer: null,
+        // Pomodoro timer state
+        pomoTotalSeconds: 25 * 60,
+        pomoRemainingSeconds: 25 * 60,
+        pomoRunning: false,
+        pomoInterval: null,
+        quoteIndex: 0
+      };
+
+      const QUOTES = [
+        { text: "Simplicity is about subtracting the obvious and adding the meaningful.", author: "John Maeda" },
+        { text: "The key is not to prioritize what's on your schedule, but to schedule your priorities.", author: "Stephen Covey" },
+        { text: "Rest is not idleness, and to lie sometimes on the grass is by no means a waste of time.", author: "John Lubbock" },
+        { text: "Focus is a matter of deciding what things you are not going to do.", author: "John Carmack" },
+        { text: "Your calm mind is the ultimate weapon against your challenges.", author: "Bryant McGill" },
+        { text: "Make each day your masterpiece.", author: "John Wooden" },
+        { text: "Silence is the sleep that nourishes wisdom.", author: "Francis Bacon" }
+      ];
+
+      // Show non-blocking status toast (no alert())
+      const toastBanner = document.getElementById("toastBanner");
+      function showToast(msg) {
+        toastBanner.textContent = msg;
+        toastBanner.classList.remove("toast-hidden");
+        clearTimeout(state.toastTimer);
+        state.toastTimer = setTimeout(() => {
+          toastBanner.classList.add("toast-hidden");
+        }, 2200);
+      }
+
+      /* =========================================
+         2. DIGITAL CLOCK & DATE
+         ========================================= */
+      const clockTimeEl = document.getElementById("clockTime");
+      const clockSecondsEl = document.getElementById("clockSeconds");
+      const clockAmPmEl = document.getElementById("clockAmPm");
+      const clockDateEl = document.getElementById("clockDate");
+      const clockFormatToggle = document.getElementById("clockFormatToggle");
+      const dayPeriodLabel = document.getElementById("dayPeriodLabel");
+
+      function updateClock() {
+        const now = new Date();
+        let hours = now.getHours();
+        const minutes = String(now.getMinutes()).padStart(2, "0");
+        const seconds = String(now.getSeconds()).padStart(2, "0");
+
+        // Friendly period label
+        if (hours >= 5 && hours < 12) dayPeriodLabel.textContent = "GOOD MORNING";
+        else if (hours >= 12 && hours < 17) dayPeriodLabel.textContent = "GOOD AFTERNOON";
+        else if (hours >= 17 && hours < 21) dayPeriodLabel.textContent = "GOOD EVENING";
+        else dayPeriodLabel.textContent = "GOOD NIGHT";
+
+        if (state.is24Hour) {
+          clockTimeEl.textContent = `${String(hours).padStart(2, "0")}:${minutes}`;
+          clockAmPmEl.style.display = "none";
+        } else {
+          const ampm = hours >= 12 ? "PM" : "AM";
+          hours = hours % 12 || 12;
+          clockTimeEl.textContent = `${hours}:${minutes}`;
+          clockAmPmEl.textContent = ampm;
+          clockAmPmEl.style.display = "inline";
+        }
+
+        clockSecondsEl.textContent = seconds;
+        clockSecondsEl.style.display = state.showSeconds ? "inline" : "none";
+
+        const dateOptions = { weekday: "long", month: "long", day: "numeric" };
+        clockDateEl.textContent = now.toLocaleDateString(undefined, dateOptions);
+      }
+
+      clockFormatToggle.addEventListener("click", (e) => {
+        e.stopPropagation();
+        state.is24Hour = !state.is24Hour;
+        clockFormatToggle.textContent = state.is24Hour ? "24H" : "12H";
+        updateClock();
+        showToast(state.is24Hour ? "24-hour clock enabled" : "12-hour clock enabled");
+        resetControlsTimer();
+      });
+
+      /* =========================================
+         3. MINI CALENDAR WIDGET
+         ========================================= */
+      const calMonthYear = document.getElementById("calMonthYear");
+      const calGrid = document.getElementById("calGrid");
+      const calPrevBtn = document.getElementById("calPrevBtn");
+      const calNextBtn = document.getElementById("calNextBtn");
+      const calTodayBtn = document.getElementById("calTodayBtn");
+
+      function renderCalendar() {
+        const viewDate = state.calDate;
+        const year = viewDate.getFullYear();
+        const month = viewDate.getMonth();
+        const today = new Date();
+
+        calMonthYear.textContent = viewDate.toLocaleDateString(undefined, {
+          month: "long",
+          year: "numeric"
+        });
+
+        const firstDayOfWeek = new Date(year, month, 1).getDay();
+        const daysInMonth = new Date(year, month + 1, 0).getDate();
+
+        calGrid.innerHTML = "";
+
+        // Empty leading cells
+        for (let i = 0; i < firstDayOfWeek; i++) {
+          const emptyCell = document.createElement("div");
+          calGrid.appendChild(emptyCell);
+        }
+
+        // Day cells
+        for (let day = 1; day <= daysInMonth; day++) {
+          const cell = document.createElement("div");
+          cell.textContent = String(day);
+          cell.className = "flex items-center justify-center rounded-full aspect-square max-w-[36px] mx-auto w-full transition";
+
+          const isToday =
+            day === today.getDate() &&
+            month === today.getMonth() &&
+            year === today.getFullYear();
+
+          if (isToday) {
+            cell.classList.add("cal-today");
+          } else {
+            cell.style.color = "var(--text-primary)";
+          }
+
+          calGrid.appendChild(cell);
+        }
+      }
+
+      calPrevBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        state.calDate = new Date(state.calDate.getFullYear(), state.calDate.getMonth() - 1, 1);
+        renderCalendar();
+        resetControlsTimer();
+      });
+
+      calNextBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        state.calDate = new Date(state.calDate.getFullYear(), state.calDate.getMonth() + 1, 1);
+        renderCalendar();
+        resetControlsTimer();
+      });
+
+      calTodayBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        state.calDate = new Date();
+        renderCalendar();
+        resetControlsTimer();
+      });
+
+      /* =========================================
+         4. POMODORO FOCUS TIMER WIDGET
+         ========================================= */
+      const pomoDisplay = document.getElementById("pomoDisplay");
+      const pomoStatusText = document.getElementById("pomoStatusText");
+      const pomoModeLabel = document.getElementById("pomoModeLabel");
+      const pomoProgressRing = document.getElementById("pomoProgressRing");
+      const pomoStartPauseBtn = document.getElementById("pomoStartPauseBtn");
+      const pomoResetBtn = document.getElementById("pomoResetBtn");
+      const pomoPresetBtns = document.querySelectorAll(".pomo-preset");
+      const RING_CIRCUMFERENCE = 2 * Math.PI * 52; // 326.73
+
+      function renderPomodoro() {
+        const mins = Math.floor(state.pomoRemainingSeconds / 60);
+        const secs = state.pomoRemainingSeconds % 60;
+        pomoDisplay.textContent = `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+
+        const progress = state.pomoTotalSeconds > 0
+          ? 1 - state.pomoRemainingSeconds / state.pomoTotalSeconds
+          : 0;
+        const offset = RING_CIRCUMFERENCE * progress;
+        pomoProgressRing.style.strokeDashoffset = String(offset);
+      }
+
+      function pausePomodoro() {
+        state.pomoRunning = false;
+        clearInterval(state.pomoInterval);
+        state.pomoInterval = null;
+        pomoStartPauseBtn.textContent = "Start";
+        pomoStatusText.textContent = state.pomoRemainingSeconds === 0 ? "Done" : "Paused";
+      }
+
+      function startPomodoro() {
+        if (state.pomoRemainingSeconds <= 0) {
+          state.pomoRemainingSeconds = state.pomoTotalSeconds;
+        }
+        state.pomoRunning = true;
+        pomoStartPauseBtn.textContent = "Pause";
+        pomoStatusText.textContent = "Focusing";
+
+        state.pomoInterval = setInterval(() => {
+          if (state.pomoRemainingSeconds > 0) {
+            state.pomoRemainingSeconds -= 1;
+            renderPomodoro();
+          } else {
+            pausePomodoro();
+            showToast("Focus session complete!");
+          }
+        }, 1000);
+      }
+
+      pomoStartPauseBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (state.pomoRunning) {
+          pausePomodoro();
+        } else {
+          startPomodoro();
+        }
+        resetControlsTimer();
+      });
+
+      pomoResetBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        pausePomodoro();
+        state.pomoRemainingSeconds = state.pomoTotalSeconds;
+        pomoStatusText.textContent = "Ready";
+        renderPomodoro();
+        resetControlsTimer();
+      });
+
+      pomoPresetBtns.forEach((btn) => {
+        btn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          pausePomodoro();
+          const mins = parseInt(btn.getAttribute("data-pomo-min"), 10);
+          const label = btn.getAttribute("data-pomo-label");
+          state.pomoTotalSeconds = mins * 60;
+          state.pomoRemainingSeconds = mins * 60;
+          pomoModeLabel.textContent = label;
+          pomoStatusText.textContent = "Ready";
+
+          pomoPresetBtns.forEach((b) => {
+            b.style.background = "transparent";
+            b.style.color = "var(--text-secondary)";
+          });
+          btn.style.background = "var(--accent)";
+          btn.style.color = "var(--accent-text)";
+
+          renderPomodoro();
+          resetControlsTimer();
+        });
+      });
+
+      /* =========================================
+         5. BATTERY STATUS & AMBIENT QUOTE WIDGET
+         ========================================= */
+      const batteryLevelText = document.getElementById("batteryLevelText");
+      const batteryFillBar = document.getElementById("batteryFillBar");
+      const batteryChargingBadge = document.getElementById("batteryChargingBadge");
+      const batterySubText = document.getElementById("batterySubText");
+      const ambientQuoteText = document.getElementById("ambientQuoteText");
+      const ambientQuoteAuthor = document.getElementById("ambientQuoteAuthor");
+      const nextQuoteBtn = document.getElementById("nextQuoteBtn");
+
+      function initBattery() {
+        if ("getBattery" in navigator) {
+          navigator.getBattery().then((battery) => {
+            function updateBatteryUI() {
+              const pct = Math.round(battery.level * 100);
+              batteryLevelText.textContent = `${pct}%`;
+              batteryFillBar.style.width = `${Math.max(4, pct)}%`;
+              if (battery.charging) {
+                batteryChargingBadge.textContent = "Charging";
+                batteryChargingBadge.style.color = "var(--accent)";
+                batterySubText.textContent = "Connected to power";
+              } else {
+                batteryChargingBadge.textContent = "Battery";
+                batteryChargingBadge.style.color = "var(--text-muted)";
+                batterySubText.textContent = pct <= 20 ? "Low battery" : "Discharging";
+              }
+            }
+            updateBatteryUI();
+            battery.addEventListener("levelchange", updateBatteryUI);
+            battery.addEventListener("chargingchange", updateBatteryUI);
+          }).catch(() => {
+            batterySubText.textContent = "StandBy display active";
+          });
+        } else {
+          batteryLevelText.textContent = "—";
+          batteryChargingBadge.textContent = "StandBy";
+          batterySubText.textContent = "Battery API unavailable on this browser";
+        }
+      }
+
+      function showQuote(index) {
+        const q = QUOTES[index % QUOTES.length];
+        ambientQuoteText.textContent = `"${q.text}"`;
+        ambientQuoteAuthor.textContent = `— ${q.author}`;
+      }
+
+      nextQuoteBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        state.quoteIndex = (state.quoteIndex + 1) % QUOTES.length;
+        showQuote(state.quoteIndex);
+        resetControlsTimer();
+      });
+
+      /* =========================================
+         6. SWIPEABLE / SWITCHABLE WIDGET CAROUSEL
+         ========================================= */
+      const widgetTrack = document.getElementById("widgetTrack");
+      const widgetViewport = document.getElementById("widgetViewport");
+      const widgetDots = document.querySelectorAll("#widgetDots .page-dot");
+      const widgetPrevBtn = document.getElementById("widgetPrevBtn");
+      const widgetNextBtn = document.getElementById("widgetNextBtn");
+
+      function goToWidget(index) {
+        state.currentWidget = (index + state.totalWidgets) % state.totalWidgets;
+        const offsetPct = -(state.currentWidget * (100 / state.totalWidgets));
+        widgetTrack.style.transform = `translateX(${offsetPct}%)`;
+
+        widgetDots.forEach((dot, i) => {
+          const isActive = i === state.currentWidget;
+          dot.classList.toggle("active", isActive);
+          dot.setAttribute("aria-selected", String(isActive));
+        });
+      }
+
+      widgetDots.forEach((dot) => {
+        dot.addEventListener("click", (e) => {
+          e.stopPropagation();
+          goToWidget(parseInt(dot.getAttribute("data-index"), 10));
+          resetControlsTimer();
+        });
+      });
+
+      widgetPrevBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        goToWidget(state.currentWidget - 1);
+        resetControlsTimer();
+      });
+
+      widgetNextBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        goToWidget(state.currentWidget + 1);
+        resetControlsTimer();
+      });
+
+      // Touch swipe support for mobile/tablet
+      let touchStartX = 0;
+      let touchEndX = 0;
+      widgetViewport.addEventListener("touchstart", (e) => {
+        touchStartX = e.changedTouches[0].screenX;
+      }, { passive: true });
+
+      widgetViewport.addEventListener("touchend", (e) => {
+        touchEndX = e.changedTouches[0].screenX;
+        const diff = touchStartX - touchEndX;
+        if (Math.abs(diff) > 45) {
+          if (diff > 0) goToWidget(state.currentWidget + 1);
+          else goToWidget(state.currentWidget - 1);
+          resetControlsTimer();
+        }
+      }, { passive: true });
+
+      /* =========================================
+         7. CONTROLS: SECONDS, NIGHT MODE, WAKE LOCK, FULLSCREEN
+         ========================================= */
+      const toggleSecondsBtn = document.getElementById("toggleSecondsBtn");
+      const nightModeBtn = document.getElementById("nightModeBtn");
+      const wakeLockBtn = document.getElementById("wakeLockBtn");
+      const wakeIndicator = document.getElementById("wakeIndicator");
+      const fullscreenBtn = document.getElementById("fullscreenBtn");
+      const fsEnterIcon = document.getElementById("fsEnterIcon");
+      const fsExitIcon = document.getElementById("fsExitIcon");
+      const controlsBar = document.getElementById("controlsBar");
+
+      // Seconds toggle
+      toggleSecondsBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        state.showSeconds = !state.showSeconds;
+        toggleSecondsBtn.classList.toggle("active", state.showSeconds);
+        updateClock();
+        showToast(state.showSeconds ? "Seconds shown" : "Seconds hidden");
+        resetControlsTimer();
+      });
+
+      // Night Mode toggle (deep red #FF3B30 on #000000)
+      nightModeBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        state.nightMode = !state.nightMode;
+        document.body.classList.toggle("night-mode", state.nightMode);
+        nightModeBtn.classList.toggle("active", state.nightMode);
+        showToast(state.nightMode ? "Night Mode enabled" : "Night Mode disabled");
+        resetControlsTimer();
+      });
+
+      // Screen Wake Lock API ("Keep Screen On")
+      async function toggleWakeLock() {
+        if (!("wakeLock" in navigator)) {
+          showToast("Wake Lock not supported in this browser");
+          return;
+        }
+        try {
+          if (state.wakeLock) {
+            await state.wakeLock.release();
+            state.wakeLock = null;
+            wakeLockBtn.classList.remove("active");
+            wakeIndicator.style.opacity = "0";
+            showToast("Auto-sleep restored");
+          } else {
+            state.wakeLock = await navigator.wakeLock.request("screen");
+            wakeLockBtn.classList.add("active");
+            wakeIndicator.style.opacity = "1";
+            showToast("Screen will stay awake");
+
+            state.wakeLock.addEventListener("release", () => {
+              state.wakeLock = null;
+              wakeLockBtn.classList.remove("active");
+              wakeIndicator.style.opacity = "0";
+            });
+          }
+        } catch (err) {
+          showToast("Could not acquire Wake Lock");
+        }
+      }
+
+      wakeLockBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        toggleWakeLock();
+        resetControlsTimer();
+      });
+
+      // Re-acquire Wake Lock automatically if user returns to tab
+      document.addEventListener("visibilitychange", async () => {
+        if (document.visibilityState === "visible" && wakeLockBtn.classList.contains("active") && !state.wakeLock) {
+          try {
+            state.wakeLock = await navigator.wakeLock.request("screen");
+          } catch (_) {
+            // Silent fail if user permission changed
+          }
+        }
+      });
+
+      // Fullscreen API
+      async function toggleFullscreen() {
+        try {
+          if (!document.fullscreenElement) {
+            await document.documentElement.requestFullscreen();
+            showToast("Fullscreen enabled");
+          } else {
+            await document.exitFullscreen();
+          }
+        } catch (err) {
+          showToast("Fullscreen not supported");
+        }
+      }
+
+      document.addEventListener("fullscreenchange", () => {
+        const isFs = Boolean(document.fullscreenElement);
+        fullscreenBtn.classList.toggle("active", isFs);
+        fsEnterIcon.classList.toggle("hidden", isFs);
+        fsExitIcon.classList.toggle("hidden", !isFs);
+      });
+
+      fullscreenBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        toggleFullscreen();
+        resetControlsTimer();
+      });
+
+      /* =========================================
+         8. AUTO-HIDE CONTROLS ON INACTIVITY
+         ========================================= */
+      function showControls() {
+        controlsBar.classList.remove("controls-hidden");
+      }
+
+      function hideControls() {
+        controlsBar.classList.add("controls-hidden");
+      }
+
+      function resetControlsTimer() {
+        showControls();
+        clearTimeout(state.hideControlsTimer);
+        state.hideControlsTimer = setTimeout(() => {
+          hideControls();
+        }, 4000);
+      }
+
+      // Reveal controls on any tap, click, or mouse movement
+      ["pointerdown", "touchstart", "mousemove"].forEach((evt) => {
+        document.addEventListener(evt, resetControlsTimer, { passive: true });
+      });
+
+      /* =========================================
+         9. INITIALIZATION
+         ========================================= */
+      updateClock();
+      setInterval(updateClock, 1000);
+      renderCalendar();
+      renderPomodoro();
+      showQuote(state.quoteIndex);
+      initBattery();
+      resetControlsTimer();
+    })();
+  </script>
+</body>
+</html>
